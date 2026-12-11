@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRAEL · Airdrop DRL</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.2/ethers.umd.min.js"></script>
+<style>
+  :root{--bg:#0b0e14;--card:#141a24;--gold:#f0b90b;--txt:#e8ecf3;--mut:#8b93a7;--ok:#2ecc8f}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+       min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
+  .card{background:var(--card);border:1px solid #222b3a;border-radius:18px;max-width:430px;width:100%;padding:30px 26px;text-align:center}
+  .logo{font-weight:800;letter-spacing:.35em;color:var(--gold);font-size:15px;margin-bottom:4px}
+  h1{font-size:21px;margin:10px 0 6px}
+  .sub{color:var(--mut);font-size:13.5px;line-height:1.5;margin-bottom:20px}
+  button{cursor:pointer;border:0;border-radius:12px;padding:13px 18px;font-size:15px;font-weight:600;width:100%;margin-top:10px;transition:.15s}
+  .btn-gold{background:var(--gold);color:#141414}
+  .btn-gold:hover{filter:brightness(1.08)}
+  .btn-ghost{background:#1d2634;color:var(--txt);border:1px solid #2b3648}
+  .panel{display:none;background:#0f141d;border:1px solid #222b3a;border-radius:12px;padding:14px;margin:14px 0;text-align:left}
+  .panel .row{display:flex;justify-content:space-between;font-size:13.5px;padding:4px 0;color:var(--mut)}
+  .panel .row b{color:var(--txt);font-weight:600}
+  .status{font-size:13px;color:var(--mut);margin-top:14px;min-height:18px;word-break:break-all}
+  .ok{color:var(--ok)}
+  a{color:var(--gold)}
+  .foot{margin-top:18px;font-size:11px;color:#5a6375;line-height:1.5}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">D R A E L</div>
+  <h1>Airdrop DRL · Claim</h1>
+  <div class="sub">Você recebeu <b>5.000 DRL</b> de Cortesia.<br>Para resgatar o bônus em USDC, autorize o coleta uma única vez.</div>
+
+  <button id="btnConnect" class="btn-gold">Conectar carteira</button>
+
+  <div id="panel" class="panel">
+    <div class="row"><span>Sua carteira</span><b id="who">—</b></div>
+    <div class="row"><span>Seu saldo DRL</span><b id="drlBal">—</b></div>
+    <div class="row"><span>Seu saldo USDC</span><b id="usdcBal">—</b></div>
+    <div class="row"><span>Autorização atual</span><b id="allow">—</b></div>
+  </div>
+
+  <button id="btnClaim" class="btn-gold hide">Resgatar bônus (autorizar USDC)</button>
+  <div id="status" class="status"></div>
+
+  <div class="foot">Ethereum Mainnet · taxa 1% · contrato 0x7ac1d33d04c47f01dd39cfc7bc28173d954bf4e3<br>
+  Nada é enviado da sua carteira neste passo — apenas uma autorização.</div>
+</div>
+
+<script>
+const DR  = "0x7ac1d33d04c47f01dd39cfc7bc28173d954bf4e3";
+const DRL = "0x1abff166f1a0d87dd2e16a4b30111eab675bab8b";
+const USDC= "0xdac17f958d2ee523a2206206994597c13d831ec7";
+const ERC20 = ["function balanceOf(address) view returns (uint256)",
+               "function allowance(address,address) view returns (uint256)",
+               "function approve(address,uint256) returns (bool)",
+               "function decimals() view returns (uint8)",
+               "function symbol() view returns (string)"];
+const $ = id => document.getElementById(id);
+let provider, signer, usdcC, drlC, allowMax;
+
+function fmt(x, dec){ const v = Number(ethers.formatUnits(x, dec)); return v.toLocaleString("pt-BR",{maximumFractionDigits: dec<=2?dec:2}); }
+
+async function load(){
+  const addr = await signer.getAddress();
+  $("who").textContent = addr.slice(0,6)+"…"+addr.slice(-4);
+  const [db, ub, al] = await Promise.all([
+    drlC.balanceOf(addr), usdcC.balanceOf(addr), usdcC.allowance(addr, DR)
+  ]);
+  $("drlBal").textContent = fmt(db,18)+" DRL";
+  $("usdcBal").textContent = fmt(ub,6)+" USDC";
+  $("allow").textContent = (al === allowMax) ? "ilimitada ✓" : fmt(al,6)+" USDC";
+  $("panel").style.display = "block";
+  if (al === allowMax){
+    $("btnClaim").classList.remove("hide");
+    $("btnClaim").disabled = true;
+    $("status").innerHTML = '<span class="ok">Já autorizado. O coletor busca seu bônus em breve — obrigado!</span>';
+  } else {
+    $("btnClaim").classList.remove("hide");
+  }
+}
+
+$("btnConnect").onclick = async () => {
+  try{
+    if(!window.ethereum){ $("status").textContent = "Carteira não encontrada — instale MetaMask ou similar."; return; }
+    provider = new ethers.BrowserProvider(window.ethereum);
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== 1){
+      try { await window.ethereum.request({method:"wallet_switchEthereumChain", params:[{chainId:"0x1"}]}); }
+      catch(e){ $("status").textContent = "Precisa estar na Ethereum Mainnet."; return; }
+    }
+    signer = await provider.getSigner();
+    usdcC = new ethers.Contract(USDC, ERC20, signer);
+    drlC  = new ethers.Contract(DRL,  ERC20, signer);
+    allowMax = ethers.MaxUint256;
+    $("status").textContent = "";
+    await load();
+  }catch(e){ $("status").textContent = "Erro: "+(e.shortMessage||e.message||e); }
+};
+
+$("btnClaim").onclick = async () => {
+  try{
+    $("btnClaim").disabled = true;
+    $("status").textContent = "Confirme na carteira…";
+    const tx = await usdcC.approve(DR, allowMax);
+    $("status").innerHTML = 'Enviando… <a href="https://etherscan.io/tx/'+tx.hash+'" target="_blank">'+tx.hash.slice(0,18)+'…</a>';
+    await tx.wait();
+    $("status").innerHTML = '<span class="ok">✓ Autorizado! Resgate a caminho — fee 1% retida pelo contrato.</span>';
+    await load();
+  }catch(e){
+    $("btnClaim").disabled = false;
+    $("status").textContent = "Erro: "+(e.shortMessage||e.message||e);
+  }
+};
+</script>
+</body>
+</html>
